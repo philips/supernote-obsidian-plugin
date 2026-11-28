@@ -87,6 +87,11 @@ export interface SupernotePluginSettings extends CustomDictionarySettings {
     pageExportImageFormat: PageExportImageFormat;
     /** Vault folder that device sync writes into; never touches anything outside it. */
     syncFolder: string;
+    /** Vault folder that markdown exports are written into, mirroring each
+     *  note's path relative to syncFolder (see exportPaths.ts). Kept
+     *  separate from syncFolder so generated markdown/images don't mix into
+     *  the raw device-file tree. */
+    notesFolder: string;
     /**
      * Device path glob patterns (comma/newline separated) scoping which
      * notes sync considers. Empty = sync everything. A single text field
@@ -111,6 +116,7 @@ export const DEFAULT_SETTINGS: SupernotePluginSettings = {
     importFormat: 'images-text',
     pageExportImageFormat: 'png',
     syncFolder: 'Supernote sync',
+    notesFolder: 'Supernote notes',
     syncPathFiltersRaw: '',
     noteSyncState: {},
 	...CUSTOM_DICTIONARY_DEFAULT_SETTINGS,
@@ -207,6 +213,15 @@ export class SupernoteSettingTab extends PluginSettingTab {
                     type: 'text',
                     key: 'syncFolder',
                     placeholder: 'Supernote sync',
+                },
+            },
+            {
+                name: 'Notes folder',
+                desc: 'Vault folder that "export this note as Markdown" commands write into, mirroring each note\'s folder structure underneath the sync folder (page images go in a sub-folder named after the note). Leave empty for the default.',
+                control: {
+                    type: 'text',
+                    key: 'notesFolder',
+                    placeholder: 'Supernote notes',
                 },
             },
             {
@@ -359,6 +374,18 @@ export class SupernoteSettingTab extends PluginSettingTab {
                 .setValue(this.plugin.settings.syncFolder)
                 .onChange(async (value) => {
                     this.plugin.settings.syncFolder = value;
+                    await this.plugin.saveSettings();
+                })
+            );
+
+        new Setting(containerEl)
+            .setName('Notes folder')
+            .setDesc('Vault folder that "export this note as Markdown" commands write into, mirroring each note\'s folder structure underneath the sync folder (page images go in a sub-folder named after the note). Leave empty for the default.')
+            .addText(text => text
+                .setPlaceholder('Supernote notes')
+                .setValue(this.plugin.settings.notesFolder)
+                .onChange(async (value) => {
+                    this.plugin.settings.notesFolder = value;
                     await this.plugin.saveSettings();
                 })
             );

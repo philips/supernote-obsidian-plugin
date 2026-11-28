@@ -15,7 +15,8 @@ import { ImageConverter, pageMayNeedRasterOverlay, terminateSharedWorkerPool } f
 import './webcomponent/SupernoteViewerElement';
 import type { SupernoteViewerElement } from './webcomponent/SupernoteViewerElement';
 import { replaceTextWithCustomDictionary } from './customDictionary';
-import { runDeviceSync, appendSyncLogEntry } from './syncEngine';
+import { runDeviceSync, appendSyncLogEntry, ensureFolder } from './syncEngine';
+import { exportDirForNote, noteImageFolder } from './exportPaths';
 import { formatSyncFailureLogEntry } from './deviceSync';
 import { SupernoteAtelierEmbed, SupernoteAtelierView, VIEW_TYPE_SUPERNOTE_ATELIER, renderAtelierCompositeDataUrl, renderAtelierCompositeFromBuffer } from './atelierView';
 import { PDFDocument } from 'pdf-lib';
@@ -370,6 +371,24 @@ class VaultWriter {
 		});
 	}
 
+	// The vault folder this note's markdown export goes into: the configured
+	// notes folder, mirroring the note's path under the sync folder (see
+	// exportPaths.ts), or the note's own folder when it lives outside the
+	// sync tree (the pre-existing behavior).
+	private markdownExportDir(file: TFile): string {
+		return exportDirForNote(this.settings.syncFolder, this.settings.notesFolder, file.path)
+			?? file.parent?.path
+			?? '';
+	}
+
+	// Where writeMarkdownFile() will put this note's export, before any
+	// name-uniquifying. Also names the note's image folder (noteImageFolder),
+	// so images and markdown always agree on the location.
+	private plannedMarkdownPath(file: TFile): string {
+		const dir = this.markdownExportDir(file);
+		return dir ? `${dir}/${file.basename}.md` : `${file.basename}.md`;
+	}
+
 	// `images` (raw rasterized page data URLs, for processors) is independent
 	// of `imgs` (vault TFiles, for the embedded image links) — a markdown-only
 	// export passes `imgs: null` but can still pass `images` so registered
@@ -377,11 +396,17 @@ class VaultWriter {
 	async writeMarkdownFile(file: TFile, sn: SupernoteX, imgs: TFile[] | null, images: string[] | null = null): Promise<TFile> {
 		let content = '';
 
+		const exportDir = this.markdownExportDir(file);
+		if (exportDir) {
+			await ensureFolder(this.app, exportDir);
+		}
+
 		// Generate a non-conflicting filename - it has a bit of a race but that is OK
-		let filename = `${file.parent?.path}/${file.basename}.md`;
+		const stem = exportDir ? `${exportDir}/${file.basename}` : file.basename;
+		let filename = `${stem}.md`;
 		let i = 0;
 		while (this.app.vault.getFileByPath(filename) !== null) {
-			filename = `${file.parent?.path}/${file.basename} ${++i}.md`;
+			filename = `${stem} ${++i}.md`;
 		}
 
 		content = this.app.fileManager.generateMarkdownLink(file, filename);
@@ -410,15 +435,45 @@ class VaultWriter {
 		return this.app.vault.create(filename, content);
 	}
 
+	// Writes/overwrites one exported file at a deterministic path inside an
+	// already-created folder — deterministic so a re-export of the same note
+	// replaces its own earlier pages instead of uniquifying new copies.
+	private async writeExportFile(path: string, content: ArrayBuffer | string): Promise<TFile> {
+		const existing = this.app.vault.getAbstractFileByPath(path);
+		if (existing instanceof TFile) {
+			if (typeof content === 'string') {
+				await this.app.vault.modify(existing, content);
+			} else {
+				await this.app.vault.modifyBinary(existing, content);
+			}
+			return existing;
+		}
+		return typeof content === 'string'
+			? this.app.vault.create(path, content)
+			: this.app.vault.createBinary(path, content);
+	}
+
 	// `images` is already-rasterized page data URLs (see rasterizePages()) —
 	// this just persists them, so callers that also need them for text
 	// processors rasterize once and pass the same array to both.
-	async writeImageFiles(basename: string, images: string[]): Promise<TFile[]> {
+	//
+	// `folder` (vault exports — see attachNoteFiles) writes "Page1.png"-style
+	// names into that folder, overwriting in place on re-export; without it
+	// (device imports) files keep going through Obsidian's attachment-path
+	// uniquifying as before.
+	async writeImageFiles(basename: string, images: string[], folder?: string): Promise<TFile[]> {
 		const imgs: TFile[] = [];
+		if (folder) {
+			await ensureFolder(this.app, folder);
+		}
 		for (let i = 0; i < images.length; i++) {
-			const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.png`);
 			const buffer = dataUrlToBuffer(images[i]);
-			imgs.push(await this.app.vault.createBinary(filename, buffer));
+			if (folder) {
+				imgs.push(await this.writeExportFile(`${folder}/Page${i + 1}.png`, buffer));
+			} else {
+				const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.png`);
+				imgs.push(await this.app.vault.createBinary(filename, buffer));
+			}
 		}
 		return imgs;
 	}
@@ -427,12 +482,19 @@ class VaultWriter {
 	// input, but each page is wrapped into a standalone SVG document (see
 	// buildSvgForPage()) rather than saved as a raw PNG. SVG is text, not
 	// binary, so this uses vault.create() rather than createBinary().
-	async writeSvgFiles(basename: string, sn: SupernoteX, images: string[]): Promise<TFile[]> {
+	async writeSvgFiles(basename: string, sn: SupernoteX, images: string[], folder?: string): Promise<TFile[]> {
 		const imgs: TFile[] = [];
+		if (folder) {
+			await ensureFolder(this.app, folder);
+		}
 		for (let i = 0; i < images.length; i++) {
 			const svg = buildSvgForPage(sn, i + 1, images[i]);
-			const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.svg`);
-			imgs.push(await this.app.vault.create(filename, svg));
+			if (folder) {
+				imgs.push(await this.writeExportFile(`${folder}/Page${i + 1}.svg`, svg));
+			} else {
+				const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.svg`);
+				imgs.push(await this.app.vault.create(filename, svg));
+			}
 		}
 		return imgs;
 	}
@@ -454,7 +516,9 @@ class VaultWriter {
 		const sn = new SupernoteX(new Uint8Array(note));
 
 		const images = await this.rasterizePages(sn);
-		const imgs = await this.writeImageFiles(file.basename, images);
+		// Images go in a sub-folder sharing the note's name, next to where
+		// the markdown lands (see exportPaths.ts).
+		const imgs = await this.writeImageFiles(file.basename, images, noteImageFolder(this.plannedMarkdownPath(file)));
 		const mdFile = await this.writeMarkdownFile(file, sn, imgs, images);
 		this.notifyExportComplete(mdFile);
 	}
@@ -465,7 +529,7 @@ class VaultWriter {
 		const sn = new SupernoteX(new Uint8Array(note));
 
 		const images = await this.rasterizePages(sn);
-		const imgs = await this.writeSvgFiles(file.basename, sn, images);
+		const imgs = await this.writeSvgFiles(file.basename, sn, images, noteImageFolder(this.plannedMarkdownPath(file)));
 		const mdFile = await this.writeMarkdownFile(file, sn, imgs, images);
 		this.notifyExportComplete(mdFile);
 	}
