@@ -1,6 +1,6 @@
 import { App, SuggestModal, Notice, MarkdownView, TFile } from 'obsidian';
 import SupernotePlugin from './main';
-import { SupernotePluginSettings, IP_VALIDATION_PATTERN, FileBrowserSortOrder } from './settings';
+import { SupernotePluginSettings, ADDRESS_VALIDATION_PATTERN, FileBrowserSortOrder } from './settings';
 import { parseDeviceDate } from './deviceDate';
 import { fetchFromDevice, buildMultipartBody, DEVICE_TRANSFER_TIMEOUT_MS } from './deviceFetch';
 import { decodeDeviceFormPathSegment, decodeDevicePathSegment, normalizeDeviceFileName } from './devicePath';
@@ -411,8 +411,8 @@ export class UploadListModal extends FileListModal {
         if (file.name === '[UPLOAD HERE]') {
             void (async () => {
                 try {
-                    if (!IP_VALIDATION_PATTERN.test(this.settings.directConnectIP)) {
-                        new Notice("Invalid supernote IP address configured");
+                    if (!ADDRESS_VALIDATION_PATTERN.test(this.settings.directConnectIP)) {
+                        new Notice("Invalid supernote address configured");
                         return;
                     }
 

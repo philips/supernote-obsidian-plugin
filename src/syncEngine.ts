@@ -104,7 +104,7 @@ export async function runDeviceSync(
 ): Promise<DeviceSyncResult> {
     const ip = settings.directConnectIP;
     if (!ip) {
-        throw new Error('Supernote IP is unset');
+        throw new Error('Supernote address is unset');
     }
 
     const deviceFiles = await scanDeviceSupernoteTree(ip);
