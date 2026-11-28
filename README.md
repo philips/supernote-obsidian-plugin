@@ -44,7 +44,12 @@ If you are testing a Beta for a bug fix please close and re-open your Obsidian v
 
 ## Manually installing the plugin
 
-- Copy over `main.js`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/obsidian-plugin-supernote/` from [https://github.com/philips/supernote-obsidian-plugin/releases](https://github.com/philips/supernote-obsidian-plugin)
+- Copy over `main.js`, `manifest.json`, `styles.css`, `sql-wasm.wasm` to your vault `VaultFolder/.obsidian/plugins/obsidian-plugin-supernote/` from [https://github.com/philips/supernote-obsidian-plugin/releases](https://github.com/philips/supernote-obsidian-plugin)
+
+## Network use and bundled WASM
+
+- **Network:** the plugin only talks to your Supernote device over your local network (the device's "Browse & Access" HTTP server, for sync/attach/upload/screen-mirror). It contacts no other servers and collects no telemetry.
+- **WASM:** releases include `sql-wasm.wasm`, the unmodified WebAssembly build of [sql.js](https://github.com/sql-js/sql.js) (SQLite), used to parse Supernote Atelier `.spd` files. It ships as a separate, documented file rather than a base64 blob inside `main.js`, and is loaded from the plugin folder at runtime.
 
 ## Known Issues
 

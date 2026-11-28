@@ -7,6 +7,10 @@ on:
 
 permissions:
   contents: write
+  # Required by actions/attest-build-provenance below (community-store scan:
+  # "Missing GitHub artifact attestations").
+  id-token: write
+  attestations: write
 
 jobs:
   build:
@@ -73,6 +77,18 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
 
+      # Cryptographic provenance for every uploaded asset, so users (and the
+      # community-store scan) can verify they were built from this repo by
+      # this workflow.
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@e8998f9491528734f7614c0a8d97e11f2fce06b2 # v3.0.0
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+            sql-wasm.wasm
+
       - name: Create release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,8 +99,12 @@ jobs:
             prerelease_flag="--prerelease"
           fi
 
+          # sql-wasm.wasm is sql.js's wasm, copied out of node_modules by
+          # the production build (see esbuild.config.mjs) and loaded at
+          # runtime by src/render/sqlWasm.ts - Obsidian downloads every
+          # release asset into the plugin folder on install/update.
           gh release create "$tag" \
             --title="$tag" \
             --generate-notes \
             $prerelease_flag \
-            main.js manifest.json styles.css
+            main.js manifest.json styles.css sql-wasm.wasm
