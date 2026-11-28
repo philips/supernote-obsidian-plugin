@@ -267,3 +267,45 @@
     gap: var(--size-4-1);
     cursor: pointer;
 }
+
+/* Sync sidebar (src/syncView.ts) */
+.supernote-sync-view {
+    padding: var(--size-4-2);
+}
+
+.supernote-sync-status {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-1);
+    margin-bottom: var(--size-4-1);
+}
+
+.supernote-sync-status-icon {
+    display: flex;
+    color: var(--text-success);
+}
+
+.supernote-sync-status-icon.supernote-sync-error {
+    color: var(--text-error);
+}
+
+.supernote-sync-status-icon.supernote-sync-spinning {
+    color: var(--text-muted);
+    animation: supernote-sync-spin 1s linear infinite;
+}
+
+@keyframes supernote-sync-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.supernote-sync-meta {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    margin-bottom: var(--size-4-1);
+}
+
+.supernote-sync-now {
+    margin-top: var(--size-4-2);
+}

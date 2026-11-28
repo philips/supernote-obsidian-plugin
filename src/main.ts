@@ -18,6 +18,8 @@ import { replaceTextWithCustomDictionary } from './customDictionary';
 import { runDeviceSync, appendSyncLogEntry } from './syncEngine';
 import { formatSyncFailureLogEntry } from './deviceSync';
 import { SupernoteAtelierEmbed, SupernoteAtelierView, VIEW_TYPE_SUPERNOTE_ATELIER, renderAtelierCompositeDataUrl, renderAtelierCompositeFromBuffer } from './atelierView';
+import { SupernoteSyncView, VIEW_TYPE_SUPERNOTE_SYNC } from './syncView';
+import { formatSyncSummary, IDLE_SYNC_STATUS, SyncStatus } from './syncStatus';
 import { PDFDocument } from 'pdf-lib';
 
 function generateTimestamp(): string {
@@ -1135,6 +1137,38 @@ export default class SupernotePlugin extends Plugin {
 	settings!: SupernotePluginSettings;
 	vaultWriter!: VaultWriter;
 	private syncInFlight = false;
+	// Rendered by the sync sidebar (syncView.ts); updated by runSync() via
+	// setSyncStatus(), which notifies the listeners below.
+	syncStatus: SyncStatus = IDLE_SYNC_STATUS;
+	private syncStatusListeners = new Set<() => void>();
+
+	// The sync sidebar subscribes here to re-render on every status change;
+	// returns an unsubscribe for the caller's own teardown (Component.register).
+	onSyncStatusChange(listener: () => void): () => void {
+		this.syncStatusListeners.add(listener);
+		return () => this.syncStatusListeners.delete(listener);
+	}
+
+	private setSyncStatus(status: SyncStatus): void {
+		this.syncStatus = status;
+		for (const listener of this.syncStatusListeners) {
+			listener();
+		}
+	}
+
+	// Reveals the sync sidebar, opening a right-sidebar leaf for it first if
+	// none exists yet.
+	async activateSyncView(): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_SUPERNOTE_SYNC)[0];
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			return;
+		}
+		const leaf = this.app.workspace.getRightLeaf(false);
+		if (!leaf) return;
+		await leaf.setViewState({ type: VIEW_TYPE_SUPERNOTE_SYNC, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
 	// Live reference handed to VaultWriter — registering/unregistering here
 	// after construction still takes effect, since both hold the same Set.
 	pageTextProcessors: Set<PageTextProcessor> = new Set();
@@ -1200,6 +1234,21 @@ export default class SupernotePlugin extends Plugin {
 		);
 		this.registerExtensions(['note'], VIEW_TYPE_SUPERNOTE);
 
+		this.registerView(
+			VIEW_TYPE_SUPERNOTE_SYNC,
+			(leaf) => new SupernoteSyncView(leaf, this)
+		);
+		this.addRibbonIcon('smartphone', 'Supernote sync', () => {
+			void this.activateSyncView();
+		});
+		this.addCommand({
+			id: 'open-sync-sidebar',
+			name: 'Open sync sidebar',
+			callback: () => {
+				void this.activateSyncView();
+			},
+		});
+
 		// `.spd` files (Supernote Atelier app) — see atelierView.ts.
 		this.registerView(
 			VIEW_TYPE_SUPERNOTE_ATELIER,
@@ -1229,7 +1278,7 @@ export default class SupernotePlugin extends Plugin {
 		this.addCommand({
 			id: 'insert-screen-mirror-image',
 			name: 'Insert a screen mirroring image as attachment',
-			editorCallback: async (editor: Editor, view: MarkdownView | MarkdownFileInfo) => {
+			editorCallback: async (editor: Editor, _view: MarkdownView | MarkdownFileInfo) => {
 				// Screen mirroring is an indefinitely-open multipart MJPEG stream read
 				// with a raw `fetch()` + ReadableStream reader (see fetchMirrorFrame in
 				// supernote-typescript). Mobile Obsidian runs in a WKWebView, which
@@ -1490,14 +1539,17 @@ export default class SupernotePlugin extends Plugin {
 		}
 
 		this.syncInFlight = true;
+		this.setSyncStatus({ ...this.syncStatus, syncing: true, lastError: null });
 		try {
 			const result = await runDeviceSync(this.app, this.settings, () => this.saveSettings());
 
-			const parts = [`${result.synced} synced`, `${result.unchanged} unchanged`];
-			if (result.excluded > 0) parts.push(`${result.excluded} out of scope`);
-			if (result.skippedConflicts.length > 0) parts.push(`${result.skippedConflicts.length} skipped (locally edited)`);
-			if (result.failed.length > 0) parts.push(`${result.failed.length} failed`);
-			new Notice(`Supernote sync: ${parts.join(', ')}`);
+			this.setSyncStatus({
+				syncing: false,
+				lastFinishedAt: Date.now(),
+				lastResult: result,
+				lastError: null,
+			});
+			new Notice(`Supernote sync: ${formatSyncSummary(result)}`);
 
 			if (result.skippedConflicts.length > 0) {
 				console.warn('Supernote sync skipped these files because they were edited locally since the last sync:', result.skippedConflicts);
@@ -1507,6 +1559,12 @@ export default class SupernotePlugin extends Plugin {
 			}
 		} catch (err) {
 			const error = err instanceof Error ? err : new Error(String(err));
+			this.setSyncStatus({
+				syncing: false,
+				lastFinishedAt: Date.now(),
+				lastResult: null,
+				lastError: error.message,
+			});
 			// Best-effort: a run that fails before producing a per-file result at
 			// all (e.g. the device was unreachable) is exactly the kind of thing
 			// worth a Sync Log entry, but a logging failure on top of that
