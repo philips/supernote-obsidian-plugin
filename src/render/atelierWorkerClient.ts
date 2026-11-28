@@ -10,6 +10,7 @@
 // of any `obsidian` import, same as imageConverter.ts - see issue #183.
 import { IAtelierSurfaceName } from 'supernote-typescript';
 import { AtelierComposite, AtelierLayerOption } from './atelierRenderer';
+import { getSqlWasmBytes } from './sqlWasm';
 import Worker from 'atelierComposite.worker';
 import { AtelierWorkerMessage, AtelierWorkerResponse } from '../atelierComposite.worker';
 
@@ -48,11 +49,15 @@ export class AtelierWorkerClient {
     // every composite() call that follows, until open() is called again
     // (a reload) or dispose() tears the worker down. Transfers `buffer`'s
     // backing memory to the worker rather than structured-cloning it - it's
-    // never needed on the main thread again once handed off.
+    // never needed on the main thread again once handed off. sql.js's wasm
+    // bytes come from this bundle's provider (render/sqlWasm.ts) and ride
+    // along in the same message, since the worker can't reach the provider
+    // itself.
     async open(buffer: Uint8Array): Promise<AtelierLayerOption[]> {
+        const wasmBinary = await getSqlWasmBytes();
         const response = await this.send<Extract<AtelierWorkerResponse, { type: 'opened' }>>(
-            { type: 'open', buffer },
-            [buffer.buffer as ArrayBuffer],
+            { type: 'open', buffer, wasmBinary },
+            [buffer.buffer as ArrayBuffer, wasmBinary],
         );
         return response.layers;
     }

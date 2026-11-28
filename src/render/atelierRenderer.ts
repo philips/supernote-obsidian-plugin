@@ -9,28 +9,17 @@
 // dependency at all) instead of being duplicated between them.
 import { SupernoteAtelier, IAtelierSurfaceName } from 'supernote-typescript';
 import { encodeDataURL } from 'image-js';
-// esbuild's "binary" loader (see esbuild.config.mjs / esbuild.atelier-
-// webcomponent.config.mjs) embeds the wasm file as a base64 string and
-// decodes it to a Uint8Array at load time, so sql.js never needs to
-// fetch()/readFileSync() a sibling file at runtime - the one thing that
-// would otherwise differ between desktop (Node/Electron) and mobile
-// (browser) Obsidian, or a plain browser hosting the standalone component.
-import sqlWasmBinary from 'sql.js/dist/sql-wasm.wasm';
+import { getSqlWasmBytes } from './sqlWasm';
 
 // Opens a `.spd` file (Supernote Atelier app) via SupernoteAtelier.open()
 // (supernote-typescript#33), from raw bytes. Obsidian-side callers pass
 // bytes already read from the vault or fetched from a device; the
 // standalone web component passes bytes from its own `src` fetch or
-// `noteData` property.
-export async function openAtelierBuffer(buffer: Uint8Array): Promise<SupernoteAtelier> {
-	// Uint8Array.buffer is typed ArrayBufferLike (could be a SharedArrayBuffer
-	// view) but sql.js's wasmBinary wants a plain ArrayBuffer; slice() always
-	// returns one sized to exactly this array's bytes.
-	const wasmBinary = sqlWasmBinary.buffer.slice(
-		sqlWasmBinary.byteOffset,
-		sqlWasmBinary.byteOffset + sqlWasmBinary.byteLength,
-	) as ArrayBuffer;
-	return SupernoteAtelier.open(buffer, { wasmBinary });
+// `noteData` property. sql.js's wasm comes from the per-bundle provider in
+// sqlWasm.ts rather than a static import, so the Obsidian plugin bundle
+// doesn't carry a base64-encoded copy of it (see that file's header).
+export async function openAtelierBuffer(buffer: Uint8Array, wasmBinary?: ArrayBuffer): Promise<SupernoteAtelier> {
+	return SupernoteAtelier.open(buffer, { wasmBinary: wasmBinary ?? await getSqlWasmBytes() });
 }
 
 export interface AtelierComposite {

@@ -73,7 +73,7 @@ export class SupernoteAtelierView extends FileView {
 
 	getDisplayText() {
 		if (!this.file) {
-			return "Supernote Atelier";
+			return "Supernote atelier";
 		}
 		return this.file.basename;
 	}

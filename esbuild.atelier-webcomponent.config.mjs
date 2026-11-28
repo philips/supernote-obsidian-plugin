@@ -29,7 +29,12 @@ const context = await esbuild.context({
 	banner: {
 		js: banner,
 	},
-	entryPoints: ["src/webcomponent/SupernoteAtelierViewerElement.ts"],
+	// atelier-standalone.ts (not the element file itself) is the entry so
+	// this bundle - and only this bundle - inlines sql.js's wasm via the
+	// "binary" loader below and registers it as the sqlWasm.ts provider;
+	// the Obsidian plugin bundle loads the wasm from a release asset
+	// instead (see src/render/sqlWasm.ts's header).
+	entryPoints: ["src/webcomponent/atelier-standalone.ts"],
 	alias: {
 		// supernote-typescript is a git submodule developed alongside this
 		// plugin, not an npm dependency (see CLAUDE.md) - point straight at

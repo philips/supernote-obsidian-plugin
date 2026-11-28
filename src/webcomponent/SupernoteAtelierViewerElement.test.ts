@@ -19,10 +19,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import { atelierLayerOptions, compositeImage, openAtelierBuffer } from '../render/atelierRenderer';
+// Resolves to sql-wasm.test-stub.ts under vitest (see vitest.config.ts's
+// alias), giving the real wasm bytes openAtelierBuffer() needs now that no
+// bundle inlines them.
+import sqlWasm from 'sql.js/dist/sql-wasm.wasm';
 // Also registers the HTMLElementTagNameMap augmentation, so
 // document.createElement('supernote-atelier-viewer') below is properly
 // typed with no cast needed.
 import './SupernoteAtelierViewerElement';
+
+// slice() copies into a plain ArrayBuffer sized to exactly the wasm bytes -
+// the same shape production providers hand out (see render/sqlWasm.ts).
+function wasmBytes(): ArrayBuffer {
+    return sqlWasm.buffer.slice(sqlWasm.byteOffset, sqlWasm.byteOffset + sqlWasm.byteLength) as ArrayBuffer;
+}
 
 const FIXTURES_DIR = path.join(import.meta.dirname, '..', '..', 'supernote-typescript', 'tests', 'input');
 
@@ -46,7 +56,10 @@ function createAtelierViewer() {
     const el = document.createElement('supernote-atelier-viewer');
     let spd: Awaited<ReturnType<typeof openAtelierBuffer>> | null = null;
     el.openSpd = async (buffer) => {
-        spd = await openAtelierBuffer(buffer);
+        // Pass the wasm bytes explicitly (from the vitest stub, see the
+        // header comment) rather than relying on a sqlWasm.ts provider -
+        // tests register none.
+        spd = await openAtelierBuffer(buffer, wasmBytes());
         return atelierLayerOptions(spd);
     };
     el.compositeSurfaces = async (visibleSurfaces) => {
