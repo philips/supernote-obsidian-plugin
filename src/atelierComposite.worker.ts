@@ -19,8 +19,11 @@ export { };
 // one worker per <supernote-atelier-viewer> element and re-uses it across
 // that element's own file reloads (a later `open` message just replaces
 // this variable).
+// `open` carries sql.js's wasm bytes along with the file bytes: this worker
+// has no access to the per-bundle provider in render/sqlWasm.ts (that lives
+// on the main thread), so the client resolves them there and transfers both.
 export type AtelierWorkerMessage =
-    { type: 'open'; buffer: Uint8Array }
+    { type: 'open'; buffer: Uint8Array; wasmBinary: ArrayBuffer }
     | { type: 'composite'; visibleSurfaces: IAtelierSurfaceName[] };
 
 export type AtelierWorkerResponse =
@@ -37,7 +40,7 @@ self.onmessage = async (e: MessageEvent<AtelierWorkerMessage>) => {
     try {
         const data = e.data;
         if (data.type === 'open') {
-            spd = await openAtelierBuffer(data.buffer);
+            spd = await openAtelierBuffer(data.buffer, data.wasmBinary);
             const response: AtelierWorkerResponse = { type: 'opened', layers: atelierLayerOptions(spd) };
             self.postMessage(response);
             return;
