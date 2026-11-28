@@ -3,7 +3,12 @@ import SupernotePlugin from "./main";
 import { App, ExtraButtonComponent, Notice, PluginSettingTab, Setting } from 'obsidian';
 import { SyncManifest } from './deviceSync';
 
-export const IP_VALIDATION_PATTERN = /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}$/;
+// IPv4 address or DNS hostname — the Supernote's "Browse & Access" server
+// answers on both, and names like "supernote.local" (mDNS) are common on
+// home networks. Kept permissive: an unreachable address surfaces at sync
+// time as a normal connection error.
+export const ADDRESS_VALIDATION_PATTERN =
+    /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d{1,2})(?:\.(?:25[0-5]|2[0-4]\d|[01]?\d{1,2})){3}|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*)$/;
 
 export type FileBrowserSortOrder = 'name-asc' | 'name-desc' | 'date-desc' | 'date-asc';
 
@@ -130,15 +135,15 @@ export class SupernoteSettingTab extends PluginSettingTab {
     getSettingDefinitions(): SettingDefinitionItem[] {
         return [
             {
-                name: 'Supernote IP address',
-                desc: 'The IP address of your Supernote is needed to sync notes, attach files, upload files, or attach screenshots. To find your IP address swipe down on your Supernote device and enable Screen Mirroring and/or Browse & Access; then the IP will be displayed',
+                name: 'Supernote address',
+                desc: 'The IP address or hostname of your Supernote is needed to sync notes, attach files, upload files, or attach screenshots. To find it, swipe down on your Supernote device and enable Screen Mirroring and/or Browse & Access; then the IP will be displayed',
                 control: {
                     type: 'text',
                     key: 'directConnectIP',
-                    placeholder: 'IP only e.g. 192.168.1.2',
+                    placeholder: 'IP or hostname e.g. 192.168.1.2 or supernote.local',
                     validate: (value) => {
-                        if (value !== '' && !IP_VALIDATION_PATTERN.test(value)) {
-                            return 'Invalid IP format: must be xxx.xxx.xxx.xxx';
+                        if (value !== '' && !ADDRESS_VALIDATION_PATTERN.test(value)) {
+                            return 'Invalid address: enter an IP (192.168.1.2) or hostname (supernote.local)';
                         }
                     },
                 },
@@ -248,13 +253,13 @@ export class SupernoteSettingTab extends PluginSettingTab {
         let alert: ExtraButtonComponent;
 
         new Setting(containerEl)
-            .setName('Supernote IP address')
-            .setDesc('(Optional) when using the supernote "browse and access" for document upload/download or "screen mirroring" screenshot attachment this is the IP of the supernote device')
+            .setName('Supernote address')
+            .setDesc('(Optional) when using the supernote "browse and access" for document upload/download or "screen mirroring" screenshot attachment this is the IP or hostname of the supernote device')
             .addText(text => text
-                .setPlaceholder('IP only e.g. 192.168.1.2')
+                .setPlaceholder('IP or hostname e.g. 192.168.1.2 or supernote.local')
                 .setValue(this.plugin.settings.directConnectIP)
                 .onChange(async (value) => {
-                    if (IP_VALIDATION_PATTERN.test(value) || value === '') {
+                    if (ADDRESS_VALIDATION_PATTERN.test(value) || value === '') {
                         this.plugin.settings.directConnectIP = value;
                         alert.extraSettingsEl.toggleClass('supernote-settings-hidden', true);
                         await this.plugin.saveSettings();
@@ -262,11 +267,11 @@ export class SupernoteSettingTab extends PluginSettingTab {
                         alert.extraSettingsEl.toggleClass('supernote-settings-hidden', false);
                     }
                 })
-                .inputEl.setAttribute('pattern', IP_VALIDATION_PATTERN.source)
+                .inputEl.setAttribute('pattern', ADDRESS_VALIDATION_PATTERN.source)
             )
             .addExtraButton(btn => {
                 btn.setIcon('alert-triangle')
-                    .setTooltip('Invalid IP format: must be xxx.xxx.xxx.xxx');
+                    .setTooltip('Invalid address: enter an IP (192.168.1.2) or hostname (supernote.local)');
                 btn.extraSettingsEl.toggleClass('supernote-settings-hidden', true);
                 alert = btn
                 return btn;
