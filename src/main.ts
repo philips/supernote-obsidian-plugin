@@ -1229,7 +1229,7 @@ export default class SupernotePlugin extends Plugin {
 		this.addCommand({
 			id: 'insert-screen-mirror-image',
 			name: 'Insert a screen mirroring image as attachment',
-			editorCallback: async (editor: Editor, view: MarkdownView | MarkdownFileInfo) => {
+			editorCallback: async (editor: Editor, _view: MarkdownView | MarkdownFileInfo) => {
 				// Screen mirroring is an indefinitely-open multipart MJPEG stream read
 				// with a raw `fetch()` + ReadableStream reader (see fetchMirrorFrame in
 				// supernote-typescript). Mobile Obsidian runs in a WKWebView, which
