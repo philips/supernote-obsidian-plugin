@@ -46,6 +46,11 @@ If you are testing a Beta for a bug fix please close and re-open your Obsidian v
 
 - Copy over `main.js`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/obsidian-plugin-supernote/` from [https://github.com/philips/supernote-obsidian-plugin/releases](https://github.com/philips/supernote-obsidian-plugin)
 
+## Network use and bundled WASM
+
+- **Network:** the plugin only talks to your Supernote device over your local network (the device's "Browse & Access" HTTP server, for sync/attach/upload/screen-mirror). It contacts no other servers and collects no telemetry.
+- **WASM:** `main.js` embeds the unmodified WebAssembly build of [sql.js](https://github.com/sql-js/sql.js) (SQLite, via esbuild's binary loader), used to parse Supernote Atelier `.spd` files. It is inlined deliberately so `.spd` support works identically on desktop and mobile Obsidian with no runtime file loading.
+
 ## Known Issues
 
 There are a handful of known issues. Please check the [issue list](https://github.com/philips/supernote-obsidian-plugin/issues). If you don't see a matching issue please [create a new issue](https://github.com/philips/supernote-obsidian-plugin/issues)?
