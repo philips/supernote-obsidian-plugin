@@ -17,8 +17,9 @@ import {
 // Creates every missing intermediate folder in `folderPath`, tolerating a
 // concurrent creator (createFolder throwing because another call already
 // made it) rather than failing the whole sync run over a race that isn't
-// actually a problem.
-async function ensureFolder(app: App, folderPath: string): Promise<void> {
+// actually a problem. Exported for VaultWriter's export path (main.ts),
+// which needs the same tolerate-the-race folder creation.
+export async function ensureFolder(app: App, folderPath: string): Promise<void> {
     const segments = folderPath.split('/').filter((s) => s.length > 0);
     let current = '';
     for (const segment of segments) {
@@ -76,6 +77,19 @@ export interface DeviceSyncResult {
     excluded: number;
     skippedConflicts: string[];
     failed: { file: string; error: string }[];
+    /** Vault paths written this run — feeds the sidebar's "recently changed" list. */
+    syncedFiles: string[];
+}
+
+// Progress of a sync run's download loop, reported through runDeviceSync's
+// optional onProgress callback so the sync sidebar can show "3 of 12 —
+// c.note" while a large sync runs.
+export interface SyncProgress {
+    /** Device file name currently being downloaded. */
+    file: string;
+    /** Files fully processed so far. */
+    done: number;
+    total: number;
 }
 
 // Reads a vault file's current bytes and hashes them, or returns null if
@@ -101,6 +115,7 @@ export async function runDeviceSync(
     app: App,
     settings: SupernotePluginSettings,
     saveSettings: () => Promise<void>,
+    onProgress?: (progress: SyncProgress) => void,
 ): Promise<DeviceSyncResult> {
     const ip = settings.directConnectIP;
     if (!ip) {
@@ -145,9 +160,12 @@ export async function runDeviceSync(
         excluded: plan.excluded.length,
         skippedConflicts: [],
         failed: [],
+        syncedFiles: [],
     };
 
-    for (const listing of toSync) {
+    for (const [index, listing] of toSync.entries()) {
+        const deviceName = deviceFiles.find((f) => f.uri === listing.uri)?.name ?? listing.uri;
+        onProgress?.({ file: deviceName, done: index, total: toSync.length });
         try {
             const deviceFile = deviceFiles.find((f) => f.uri === listing.uri);
             if (!deviceFile) continue; // Listing changed between the scan and here; pick it up next run.
@@ -183,6 +201,7 @@ export async function runDeviceSync(
 
             settings.noteSyncState[listing.uri] = buildSyncRecord(listing, vaultPath, newHash);
             result.synced++;
+            result.syncedFiles.push(vaultPath);
         } catch (err) {
             result.failed.push({ file: listing.uri, error: err instanceof Error ? err.message : String(err) });
         }

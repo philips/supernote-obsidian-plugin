@@ -22,6 +22,20 @@ import { encodeDeviceRequestPath } from './devicePath';
 export const DEVICE_REQUEST_TIMEOUT_MS = 3000;
 export const DEVICE_TRANSFER_TIMEOUT_MS = 120_000;
 
+// A device that couldn't be reached at all (as opposed to answering with an
+// HTTP error) — lets callers distinguish "the device/Wi-Fi/Browse & Access
+// is off or the address is wrong" from ordinary failures and show setup
+// guidance instead of a bare error (see the sync sidebar).
+export class DeviceConnectionError extends Error {
+    constructor(
+        message: string,
+        readonly kind: 'timeout' | 'unreachable',
+    ) {
+        super(message);
+        this.name = 'DeviceConnectionError';
+    }
+}
+
 export interface DeviceResponse {
     ok: boolean;
     status: number;
@@ -110,13 +124,15 @@ export async function fetchFromDevice(
         window.clearTimeout(timeoutHandle!);
         const name = (err as { name?: string } | null)?.name;
         if (name === 'TimeoutError' || name === 'AbortError') {
-            throw new Error(
+            throw new DeviceConnectionError(
                 `${context}: Supernote at ${ip} did not respond within ${timeoutMs / 1000}s. `
-                + `Check that it's on the same network and "Browse and Access" is turned on.`
+                + `Check that it's on the same network and "Browse and Access" is turned on.`,
+                'timeout',
             );
         }
-        throw new Error(
-            `${context}: could not reach Supernote at ${ip} (${err instanceof Error ? err.message : String(err)}).`
+        throw new DeviceConnectionError(
+            `${context}: could not reach Supernote at ${ip} (${err instanceof Error ? err.message : String(err)}).`,
+            'unreachable',
         );
     }
 }
