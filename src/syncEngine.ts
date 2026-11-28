@@ -17,8 +17,9 @@ import {
 // Creates every missing intermediate folder in `folderPath`, tolerating a
 // concurrent creator (createFolder throwing because another call already
 // made it) rather than failing the whole sync run over a race that isn't
-// actually a problem.
-async function ensureFolder(app: App, folderPath: string): Promise<void> {
+// actually a problem. Exported for VaultWriter's export path (main.ts),
+// which needs the same tolerate-the-race folder creation.
+export async function ensureFolder(app: App, folderPath: string): Promise<void> {
     const segments = folderPath.split('/').filter((s) => s.length > 0);
     let current = '';
     for (const segment of segments) {
