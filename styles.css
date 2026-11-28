@@ -267,3 +267,160 @@
     gap: var(--size-4-1);
     cursor: pointer;
 }
+
+/* Sync sidebar (src/syncView.ts) */
+.supernote-sync-view {
+    padding: var(--size-4-2);
+}
+
+.supernote-sync-meta {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    margin-bottom: var(--size-4-1);
+}
+
+/* Sync sidebar: progress, connection help, recently-changed (src/syncView.ts) */
+.supernote-sync-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--background-modifier-border);
+    overflow: hidden;
+    margin-bottom: var(--size-4-1);
+}
+
+.supernote-sync-progress-fill {
+    height: 100%;
+    background: var(--interactive-accent);
+    transition: width 200ms ease;
+}
+
+.supernote-sync-help {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    padding: var(--size-4-2);
+    margin-bottom: var(--size-4-2);
+    font-size: var(--font-ui-smaller);
+}
+
+.supernote-sync-help-title {
+    font-weight: var(--font-semibold);
+    margin-bottom: var(--size-2-1);
+}
+
+.supernote-sync-help ol {
+    margin: 0;
+    padding-left: var(--size-4-4);
+}
+
+.supernote-sync-recent-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--size-4-1);
+    margin-top: var(--size-4-4);
+    margin-bottom: var(--size-4-1);
+}
+
+.supernote-sync-recent-title {
+    font-weight: var(--font-semibold);
+}
+
+/* Sync sidebar: bottom-anchored layout, controls row, selectable recent
+   list, connection indicator (src/syncView.ts) */
+.supernote-sync-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow-y: auto;
+}
+
+/* The recently-changed list flows from the top; margin-top: auto pins the
+   controls row (and everything after it) to the bottom of the pane. */
+.supernote-sync-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--size-4-1);
+    margin-top: auto;
+    padding-top: var(--size-4-4);
+    margin-bottom: var(--size-4-2);
+}
+
+.supernote-sync-gear {
+    flex-shrink: 0;
+}
+
+.supernote-sync-recent-row {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-1);
+    padding: var(--size-2-1) var(--size-2-2);
+    border-radius: var(--radius-s);
+}
+
+.supernote-sync-recent-row:hover {
+    background: var(--background-modifier-hover);
+}
+
+.supernote-sync-recent-row input[type='checkbox'] {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.supernote-sync-recent-label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--size-4-1);
+    min-width: 0;
+    cursor: pointer;
+}
+
+.supernote-sync-recent-name {
+    flex-shrink: 0;
+}
+
+.supernote-sync-recent-folder {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.supernote-sync-connection {
+    display: flex;
+    align-items: center;
+    gap: var(--size-4-1);
+    margin-top: var(--size-4-1);
+    font-size: var(--font-ui-smaller);
+}
+
+.supernote-sync-connection-icon {
+    display: flex;
+    color: var(--text-muted);
+}
+
+.supernote-sync-connection-icon.supernote-sync-connected {
+    color: var(--text-success);
+}
+
+.supernote-sync-connection-icon.supernote-sync-unreachable {
+    color: var(--text-error);
+}
+
+.supernote-sync-error-text {
+    color: var(--text-error);
+}
+
+/* Sync sidebar: current-note actions (src/syncView.ts) */
+.supernote-sync-current {
+    margin-bottom: var(--size-4-2);
+    padding-bottom: var(--size-4-2);
+    border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.supernote-sync-current-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--size-4-1);
+}

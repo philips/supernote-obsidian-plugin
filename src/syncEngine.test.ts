@@ -316,3 +316,38 @@ describe('runDeviceSync: fault isolation', () => {
         expect(vault.readText(vaultPathFor('healthy.note'))).toBe('fine');
     });
 });
+
+// ---------------------------------------------------------------------------
+// Sidebar support: download-loop progress + the list of written files.
+// ---------------------------------------------------------------------------
+
+describe('runDeviceSync: progress reporting', () => {
+    it('reports each downloaded file with its position and collects syncedFiles', async () => {
+        const vault = makeVault();
+        const a = deviceFile('a.note', 'aaa');
+        const b = deviceFile('b.note', 'bbb');
+        vi.mocked(scanDeviceSupernoteTree).mockResolvedValue([a, b]);
+        mockDeviceContents(new Map([['/a.note', 'aaa'], ['/b.note', 'bbb']]));
+        const settings = settingsWith({});
+        const progress: { file: string; done: number; total: number }[] = [];
+
+        const result = await runDeviceSync(vault.app, settings, async () => {}, (p) => progress.push({ ...p }));
+
+        expect(progress).toEqual([
+            { file: 'a.note', done: 0, total: 2 },
+            { file: 'b.note', done: 1, total: 2 },
+        ]);
+        expect(result.syncedFiles).toEqual([vaultPathFor('a.note'), vaultPathFor('b.note')]);
+    });
+
+    it('reports no progress when there is nothing to download', async () => {
+        const vault = makeVault();
+        vi.mocked(scanDeviceSupernoteTree).mockResolvedValue([]);
+        const settings = settingsWith({});
+        const onProgress = vi.fn();
+
+        await runDeviceSync(vault.app, settings, async () => {}, onProgress);
+
+        expect(onProgress).not.toHaveBeenCalled();
+    });
+});
