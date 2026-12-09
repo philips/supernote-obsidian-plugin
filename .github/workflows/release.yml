@@ -81,7 +81,7 @@ jobs:
       # community-store scan) can verify they were built from this repo by
       # this workflow.
       - name: Attest release assets
-        uses: actions/attest-build-provenance@e8998f9491528734f7614c0a8d97e11f2fce06b2 # v3.0.0
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-path: |
             main.js
