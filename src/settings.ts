@@ -121,7 +121,13 @@ export const DEFAULT_SETTINGS: SupernotePluginSettings = {
     importFormat: 'images-text',
     pageExportImageFormat: 'png',
     syncFolder: 'Supernote sync',
-    notesFolder: 'Supernote notes',
+    // Empty by default: existing installs keep exporting markdown next to
+    // the note (the pre-setting behavior) until the user opts in. An empty
+    // value means "not configured" — NOT the 'Supernote notes' default —
+    // because Object.assign(DEFAULT_SETTINGS, stored) would otherwise hand
+    // every upgrading user the new folder without them touching the
+    // setting. The placeholder advertises the suggested value instead.
+    notesFolder: '',
     syncPathFiltersRaw: '',
     noteSyncState: {},
 	...CUSTOM_DICTIONARY_DEFAULT_SETTINGS,
@@ -222,7 +228,7 @@ export class SupernoteSettingTab extends PluginSettingTab {
             },
             {
                 name: 'Notes folder',
-                desc: 'Vault folder that "export this note as Markdown" commands write into, mirroring each note\'s folder structure underneath the sync folder (page images go in a sub-folder named after the note). Leave empty for the default.',
+                desc: 'Vault folder that "export this note as Markdown" commands write into, mirroring each note\'s folder structure underneath the sync folder (page images go in a sub-folder named after the note). Leave empty to export next to the note (the previous behavior).',
                 control: {
                     type: 'text',
                     key: 'notesFolder',
@@ -385,7 +391,7 @@ export class SupernoteSettingTab extends PluginSettingTab {
 
         new Setting(containerEl)
             .setName('Notes folder')
-            .setDesc('Vault folder that "export this note as Markdown" commands write into, mirroring each note\'s folder structure underneath the sync folder (page images go in a sub-folder named after the note). Leave empty for the default.')
+            .setDesc('Vault folder that "export this note as Markdown" commands write into, mirroring each note\'s folder structure underneath the sync folder (page images go in a sub-folder named after the note). Leave empty to export next to the note (the previous behavior).')
             .addText(text => text
                 .setPlaceholder('Supernote notes')
                 .setValue(this.plugin.settings.notesFolder)
