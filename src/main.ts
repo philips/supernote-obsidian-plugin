@@ -9,6 +9,8 @@ import { ErrorModal } from './ErrorModal';
 import { PdfBuildWorkerMessage, PdfBuildWorkerResponse } from './pdfBuild.worker';
 import PdfBuildWorker from 'pdfBuild.worker';
 import { ImageConverter, pageMayNeedRasterOverlay, terminateSharedWorkerPool } from './render/imageConverter';
+import { setSqlWasmBytesProvider } from './render/sqlWasm';
+import { ensureSqlWasm } from './sqlWasmDownload';
 // Side-effect import: registers <supernote-viewer> (customElements.define)
 // - see SupernoteEmbed below, which is now a thin wrapper around it rather
 // than its own separate rendering implementation.
@@ -1161,6 +1163,34 @@ export default class SupernotePlugin extends Plugin {
         // Install polyfills before any other code runs
         installAtPolyfill();
 
+		// sql.js's wasm ships as a separate release asset (see
+		// src/render/sqlWasm.ts's header for why it isn't bundled). The
+		// provider resolves it through ensureSqlWasm (sqlWasmDownload.ts),
+		// which reads the sibling release asset — and, when it's missing
+		// (BRAT installs, partial manual copies), downloads the pinned,
+		// SHA-256-verified copy from this plugin's own GitHub release first,
+		// so BRAT users self-heal instead of losing `.spd` support.
+		//
+		// Self-healing is kicked off eagerly at onload (not lazily on the
+		// first `.spd` open) so the download happens while the user is
+		// presumably still online right after an update — rather than failing
+		// later when they happen to open an Atelier file offline.
+		void ensureSqlWasm(this.app, this.manifest.dir ?? '', this.manifest.version ?? '')
+			.then((result) => {
+				if (result.source === 'downloaded') {
+					new Notice('Supernote: restored missing sql-wasm.wasm from the plugin release');
+				}
+			})
+			.catch((err: unknown) => {
+				// Not fatal here — .spd rendering surfaces the same guidance
+				// when it actually needs the bytes and they're still missing.
+				console.warn('Supernote: sql-wasm.wasm is missing and could not be restored automatically:', err);
+			});
+		setSqlWasmBytesProvider(async () => {
+			const { bytes } = await ensureSqlWasm(this.app, this.manifest.dir ?? '', this.manifest.version ?? '');
+			return bytes;
+		});
+
 		await this.loadSettings();
 		vw = new VaultWriter(this.app, this.settings, this.pageTextProcessors);
 		this.vaultWriter = vw;
@@ -1229,7 +1259,7 @@ export default class SupernotePlugin extends Plugin {
 		this.addCommand({
 			id: 'insert-screen-mirror-image',
 			name: 'Insert a screen mirroring image as attachment',
-			editorCallback: async (editor: Editor, view: MarkdownView | MarkdownFileInfo) => {
+			editorCallback: async (editor: Editor, _view: MarkdownView | MarkdownFileInfo) => {
 				// Screen mirroring is an indefinitely-open multipart MJPEG stream read
 				// with a raw `fetch()` + ReadableStream reader (see fetchMirrorFrame in
 				// supernote-typescript). Mobile Obsidian runs in a WKWebView, which

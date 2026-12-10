@@ -33,21 +33,14 @@ const context = await esbuild.context({
 		'supernote-typescript': path.join(__dirname, 'supernote-typescript'),
 	},
 	bundle: true,
-	loader: {
-		// sql.js's wasm binary (used by SupernoteAtelier for .spd files) is
-		// embedded directly in the bundle rather than fetched/read at
-		// runtime, so it works the same on desktop (Node/Electron) and
-		// mobile (browser) Obsidian without a locateFile() callback.
-		'.wasm': 'binary',
-	},
-	// inlineWorkerPlugin() runs a wholly separate, nested esbuild.build()
-	// call for every *.worker.ts file (see its own README/source) - that
-	// nested build does NOT inherit this config's own `loader` above, only
-	// whatever's passed as its own argument here, so atelierComposite
-	// .worker.ts's identical sql.js wasm import (via render/atelierRenderer
-	// .ts's openAtelierBuffer()) needs the same loader entry repeated
-	// explicitly.
-	plugins: [inlineWorkerPlugin({ loader: { '.wasm': 'binary' } })],
+	// No `.wasm` loader here on purpose: sql.js's wasm (used by
+	// SupernoteAtelier for .spd files) is NOT bundled - inlining it as
+	// base64 put main.js over 5 MB and tripped the community-store scan's
+	// base64/unrecognized-WASM warnings. It ships as a separate
+	// `sql-wasm.wasm` release asset (copied below) and is loaded through
+	// src/render/sqlWasm.ts's provider. The standalone webcomponent builds
+	// still inline it - see esbuild.atelier-webcomponent.config.mjs.
+	plugins: [inlineWorkerPlugin()],
 	external: [
 		"obsidian",
 		"electron",
@@ -74,6 +67,13 @@ const context = await esbuild.context({
 
 if (prod) {
 	await context.rebuild();
+	// Ship sql.js's wasm next to main.js as its own release asset (loaded
+	// at runtime via src/render/sqlWasm.ts) - release.yml uploads it.
+	const { copyFileSync } = await import("node:fs");
+	copyFileSync(
+		path.join(__dirname, "node_modules/sql.js/dist/sql-wasm.wasm"),
+		path.join(__dirname, "sql-wasm.wasm"),
+	);
 	process.exit(0);
 } else {
 	await context.watch();
