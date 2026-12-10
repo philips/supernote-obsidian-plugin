@@ -22,10 +22,6 @@ export class SupernoteSyncView extends ItemView {
     // Paths the user unchecked in the recently-changed list. Everything not
     // in here is selected, so newly synced notes start selected by default.
     private deselected = new Set<string>();
-    // The last .note/.spd file the user looked at. Tracked (rather than read
-    // via getActiveFile() at click time) because focusing the sidebar makes
-    // the sidebar itself the active leaf.
-    private currentNote: TFile | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: SupernotePlugin) {
         super(leaf);
@@ -48,25 +44,10 @@ export class SupernoteSyncView extends ItemView {
         // Re-render on every status change; the returned unsubscribe is
         // tied to this leaf's lifetime.
         this.register(this.plugin.onSyncStatusChange(() => this.render()));
-        this.trackActiveFile(this.app.workspace.getActiveFile());
-        this.registerEvent(this.app.workspace.on('file-open', (file) => {
-            this.trackActiveFile(file);
-            this.render();
-        }));
-        this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
-            this.trackActiveFile(this.app.workspace.getActiveFile());
-            this.render();
-        }));
         this.render();
         // Probe reachability so the connection row is meaningful before the
         // first sync of the session.
         void this.plugin.checkConnection();
-    }
-
-    private trackActiveFile(file: TFile | null): void {
-        if (file && ['note', 'spd'].includes(file.extension.toLowerCase())) {
-            this.currentNote = file;
-        }
     }
 
     private render(): void {
@@ -77,7 +58,6 @@ export class SupernoteSyncView extends ItemView {
         const status = this.plugin.syncStatus;
         const ip = this.plugin.settings.directConnectIP;
 
-        this.renderCurrentNote(contentEl);
         this.renderRecentlyChanged(contentEl, status.syncing);
 
         const controls = contentEl.createDiv({ cls: 'supernote-sync-controls' });
@@ -142,32 +122,6 @@ export class SupernoteSyncView extends ItemView {
         this.renderConnection(contentEl, ip);
     }
 
-    // Actions for the note the user is looking at, so exporting doesn't
-    // require the command palette. Mirrors the plugin's export commands,
-    // minus the page-level ones (those need the open reader's page state).
-    private renderCurrentNote(container: HTMLElement): void {
-        const file = this.currentNote;
-        if (!file || !(this.app.vault.getAbstractFileByPath(file.path) instanceof TFile)) {
-            return;
-        }
-        const section = container.createDiv({ cls: 'supernote-sync-current' });
-        const header = section.createDiv({ cls: 'supernote-sync-recent-header' });
-        header.createDiv({ cls: 'supernote-sync-recent-title', text: file.basename });
-        const buttons = section.createDiv({ cls: 'supernote-sync-current-buttons' });
-        const add = (label: string, run: () => Promise<void>) => {
-            const button = buttons.createEl('button', { text: label });
-            button.addEventListener('click', () => void run());
-        };
-        if (file.extension.toLowerCase() === 'spd') {
-            add('Add image to vault', () => this.plugin.vaultWriter.attachAtelierImage(file).then(() => undefined));
-            add('PDF', () => this.plugin.vaultWriter.exportAtelierToPDF(file));
-        } else {
-            add('Add to vault', () => this.plugin.vaultWriter.attachNoteFiles(file));
-            add('Markdown', () => this.plugin.vaultWriter.attachMarkdownFile(file));
-            add('PDF', () => this.plugin.vaultWriter.exportToPDF(file));
-        }
-    }
-
     // Inline device reachability: green check when the device answered,
     // red when it didn't, muted while unknown.
     private renderConnection(container: HTMLElement, ip: string): void {
@@ -204,11 +158,23 @@ export class SupernoteSyncView extends ItemView {
 
         const header = container.createDiv({ cls: 'supernote-sync-recent-header' });
         header.createDiv({ cls: 'supernote-sync-recent-title', text: 'Recently changed' });
-        const addSelected = header.createEl('button', { text: 'Add selected to vault' });
-        addSelected.disabled = syncing || selected.length === 0;
-        addSelected.addEventListener('click', () => {
-            void this.plugin.convertNotesToMarkdown(selected.map((entry) => entry.path));
-        });
+
+        // Bulk export of the checked notes, as either format. The per-note
+        // export buttons used to live here ("Add to vault" in the
+        // current-note section); those stay available via the command
+        // palette, so this section is the sidebar's one export affordance.
+        const exportSection = container.createDiv({ cls: 'supernote-sync-export' });
+        exportSection.createDiv({ cls: 'supernote-sync-export-title', text: 'Export selected files to vault' });
+        const exportButtons = exportSection.createDiv({ cls: 'supernote-sync-export-buttons' });
+        const addExport = (label: string, run: (paths: string[]) => Promise<void>) => {
+            const button = exportButtons.createEl('button', { text: label });
+            button.disabled = syncing || selected.length === 0;
+            button.addEventListener('click', () => {
+                void run(selected.map((entry) => entry.path));
+            });
+        };
+        addExport('As Markdown', (paths) => this.plugin.convertNotesToMarkdown(paths));
+        addExport('As PDF', (paths) => this.plugin.exportNotesToPdf(paths));
 
         const list = container.createDiv({ cls: 'supernote-sync-recent' });
         for (const entry of recent) {

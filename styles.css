@@ -420,18 +420,21 @@
     color: var(--text-error);
 }
 
-/* Sync sidebar: current-note actions (src/syncView.ts) */
-.supernote-sync-current {
+/* Sync sidebar: bulk-export section under "Recently changed"
+   (src/syncView.ts). */
+.supernote-sync-export {
+    margin-top: var(--size-4-2);
     margin-bottom: var(--size-4-2);
-    padding-bottom: var(--size-4-2);
-    border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.supernote-sync-current-buttons {
+.supernote-sync-export-title {
+    font-size: var(--font-ui-smaller);
+    color: var(--text-muted);
+    margin-bottom: var(--size-4-1);
+}
+
+.supernote-sync-export-buttons {
     display: flex;
     flex-wrap: wrap;
-    /* Roomier than the 4px --size-4-1 token so each action reads as its own
-       button rather than a cramped cluster (user feedback on #270's
-       layout). */
     gap: var(--size-4-2);
 }
