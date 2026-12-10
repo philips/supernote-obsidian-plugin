@@ -525,8 +525,14 @@ class VaultWriter {
 
 		const images = await this.rasterizePages(sn);
 		// Images go in a sub-folder sharing the note's name, next to where
-		// the markdown lands (see exportPaths.ts).
-		const imgs = await this.writeImageFiles(file.basename, images, noteImageFolder(this.plannedMarkdownPath(file)));
+		// the markdown lands — but only when the notes-folder setting routes
+		// exports there (see exportPaths.ts). With the setting unset (the
+		// default), keep the pre-existing behavior: markdown next to the
+		// note, images wherever Obsidian's attachment settings put them.
+		const imgs = await this.writeImageFiles(
+			file.basename, images,
+			this.settings.notesFolder ? noteImageFolder(this.plannedMarkdownPath(file)) : undefined,
+		);
 		const mdFile = await this.writeMarkdownFile(file, sn, imgs, images);
 		if (opts.notify !== false) {
 			this.notifyExportComplete(mdFile);
@@ -539,7 +545,11 @@ class VaultWriter {
 		const sn = new SupernoteX(new Uint8Array(note));
 
 		const images = await this.rasterizePages(sn);
-		const imgs = await this.writeSvgFiles(file.basename, sn, images, noteImageFolder(this.plannedMarkdownPath(file)));
+		// Same notes-folder-conditional routing as attachNoteFiles() above.
+		const imgs = await this.writeSvgFiles(
+			file.basename, sn, images,
+			this.settings.notesFolder ? noteImageFolder(this.plannedMarkdownPath(file)) : undefined,
+		);
 		const mdFile = await this.writeMarkdownFile(file, sn, imgs, images);
 		this.notifyExportComplete(mdFile);
 	}
