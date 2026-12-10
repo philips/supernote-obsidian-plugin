@@ -232,7 +232,10 @@ export class SupernoteSyncView extends ItemView {
             const label = row.createSpan({ cls: 'supernote-sync-recent-label' });
             label.createSpan({ cls: 'supernote-sync-recent-name', text: name });
             if (folder) {
-                label.createSpan({ cls: 'supernote-sync-recent-folder', text: folder });
+                // Visually separate the two with an ellipsis so a long name
+                // and its path read as "file \u2026 in folder", never as one
+                // run-together string like "20261210_094001.noteSupernote/Note".
+                label.createSpan({ cls: 'supernote-sync-recent-folder', text: `\u2026 ${folder}` });
             }
             label.addEventListener('click', () => {
                 const file = this.app.vault.getAbstractFileByPath(entry.path);

@@ -316,9 +316,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--size-4-1);
+    gap: var(--size-4-2);
     margin-top: var(--size-4-4);
-    margin-bottom: var(--size-4-1);
+    margin-bottom: var(--size-4-2);
 }
 
 .supernote-sync-recent-title {
@@ -340,7 +340,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--size-4-1);
+    /* Same roomier button spacing as the current-note actions above
+       (user feedback on #270's layout). */
+    gap: var(--size-4-2);
     margin-top: auto;
     padding-top: var(--size-4-4);
     margin-bottom: var(--size-4-2);
@@ -370,13 +372,19 @@
 .supernote-sync-recent-label {
     display: flex;
     align-items: baseline;
-    gap: var(--size-4-1);
+    gap: var(--size-4-2);
     min-width: 0;
     cursor: pointer;
 }
 
 .supernote-sync-recent-name {
-    flex-shrink: 0;
+    /* Long names truncate with an ellipsis instead of overflowing the
+       sidebar or colliding with the folder path. */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 1;
+    min-width: 3em;
 }
 
 .supernote-sync-recent-folder {
@@ -422,5 +430,8 @@
 .supernote-sync-current-buttons {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--size-4-1);
+    /* Roomier than the 4px --size-4-1 token so each action reads as its own
+       button rather than a cramped cluster (user feedback on #270's
+       layout). */
+    gap: var(--size-4-2);
 }
