@@ -10,6 +10,10 @@
 # They should be uploaded to GitHub releases instead.
 main.js
 
+# sql.js's wasm, copied next to main.js by the production build and uploaded
+# as its own release asset (see esbuild.config.mjs / src/render/sqlWasm.ts).
+sql-wasm.wasm
+
 # Standalone <supernote-viewer> web component build output (see
 # esbuild.webcomponent.config.mjs) - same reasoning as main.js above.
 dist

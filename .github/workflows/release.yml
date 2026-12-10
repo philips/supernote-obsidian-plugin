@@ -87,6 +87,7 @@ jobs:
             main.js
             manifest.json
             styles.css
+            sql-wasm.wasm
 
       - name: Create release
         env:
@@ -98,8 +99,12 @@ jobs:
             prerelease_flag="--prerelease"
           fi
 
+          # sql-wasm.wasm is sql.js's wasm, copied out of node_modules by
+          # the production build (see esbuild.config.mjs) and loaded at
+          # runtime by src/render/sqlWasm.ts - Obsidian downloads every
+          # release asset into the plugin folder on install/update.
           gh release create "$tag" \
             --title="$tag" \
             --generate-notes \
             $prerelease_flag \
-            main.js manifest.json styles.css
+            main.js manifest.json styles.css sql-wasm.wasm

@@ -182,7 +182,12 @@ https://docs.obsidian.md/Developer+policies,
 https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines. In particular
 for this plugin: device IP/connection settings stay local (no telemetry),
 and the only network calls are to the user's own Supernote device on their
-own LAN.
+own LAN — with one deliberate exception (documented in README's network-use
+section): when `sql-wasm.wasm` is missing from the plugin folder at startup
+(BRAT installs), the plugin downloads it once from this repo's own GitHub
+release, SHA-256-pinned in `src/sqlWasmDownload.ts`. Keep that exception
+narrow — one URL, one host, no fallback CDN — and keep the pin bumped
+alongside any sql.js upgrade.
 
 ## References
 
