@@ -1841,6 +1841,18 @@ export default class SupernotePlugin extends Plugin {
 
 	async saveSettings() {
 		await this.saveData(this.settings);
+		// Every settings write re-renders an open sync sidebar (its render()
+		// reads this.settings fresh, so the address row and the Sync-now
+		// button pick up edits immediately — e.g. "Device address not set"
+		// clears without reopening the sidebar). Deliberately unconditional
+		// rather than detecting directConnectIP changes: saves are user-paced
+		// and the re-render is a small DOM rebuild, whereas change detection
+		// here would need last-value bookkeeping for an uncommon path. The
+		// reachability indicator is NOT re-probed here (a probe is an HTTP
+		// request with a 3s timeout, and the fallback settings UI saves per
+		// keystroke) — it refreshes on the next sidebar open or sync, same
+		// as before.
+		this.emitSyncStatus();
 	}
 }
 
