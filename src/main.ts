@@ -10,6 +10,7 @@ import { PdfBuildWorkerMessage, PdfBuildWorkerResponse } from './pdfBuild.worker
 import PdfBuildWorker from 'pdfBuild.worker';
 import { ImageConverter, pageMayNeedRasterOverlay, terminateSharedWorkerPool } from './render/imageConverter';
 import { setSqlWasmBytesProvider } from './render/sqlWasm';
+import { ensureSqlWasm } from './sqlWasmDownload';
 // Side-effect import: registers <supernote-viewer> (customElements.define)
 // - see SupernoteEmbed below, which is now a thin wrapper around it rather
 // than its own separate rendering implementation.
@@ -1163,18 +1164,31 @@ export default class SupernotePlugin extends Plugin {
         installAtPolyfill();
 
 		// sql.js's wasm ships as a separate release asset (see
-		// src/render/sqlWasm.ts's header for why it isn't bundled). slice()
-		// hands out a fresh copy per call: the atelier worker client
-		// transfers the buffer it gets to the worker, which would detach a
-		// shared cached one.
+		// src/render/sqlWasm.ts's header for why it isn't bundled). The
+		// provider resolves it through ensureSqlWasm (sqlWasmDownload.ts),
+		// which reads the sibling release asset — and, when it's missing
+		// (BRAT installs, partial manual copies), downloads the pinned,
+		// SHA-256-verified copy from this plugin's own GitHub release first,
+		// so BRAT users self-heal instead of losing `.spd` support.
+		//
+		// Self-healing is kicked off eagerly at onload (not lazily on the
+		// first `.spd` open) so the download happens while the user is
+		// presumably still online right after an update — rather than failing
+		// later when they happen to open an Atelier file offline.
+		void ensureSqlWasm(this.app, this.manifest.dir ?? '', this.manifest.version ?? '')
+			.then((result) => {
+				if (result.source === 'downloaded') {
+					new Notice('Supernote: restored missing sql-wasm.wasm from the plugin release');
+				}
+			})
+			.catch((err: unknown) => {
+				// Not fatal here — .spd rendering surfaces the same guidance
+				// when it actually needs the bytes and they're still missing.
+				console.warn('Supernote: sql-wasm.wasm is missing and could not be restored automatically:', err);
+			});
 		setSqlWasmBytesProvider(async () => {
-			const path = `${this.manifest.dir}/sql-wasm.wasm`;
-			if (!(await this.app.vault.adapter.exists(path))) {
-				throw new Error(
-					`Missing ${path} - it ships with the plugin release; reinstall the plugin to restore it.`,
-				);
-			}
-			return (await this.app.vault.adapter.readBinary(path)).slice(0);
+			const { bytes } = await ensureSqlWasm(this.app, this.manifest.dir ?? '', this.manifest.version ?? '');
+			return bytes;
 		});
 
 		await this.loadSettings();
