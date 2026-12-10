@@ -653,7 +653,7 @@ class VaultWriter {
 		return content;
 	}
 
-	async exportToPDF(file: TFile) {
+	async exportToPDF(file: TFile, opts: { notify?: boolean } = {}) {
 		const note = await this.app.vault.readBinary(file);
 		const sn = new SupernoteX(new Uint8Array(note));
 
@@ -665,7 +665,9 @@ class VaultWriter {
 		// Generate filename and save
 		const filename = await this.app.fileManager.getAvailablePathForAttachment(`${file.basename}.pdf`);
 		const pdfFile = await this.app.vault.createBinary(filename, toArrayBuffer(pdfBytes));
-		this.notifyExportComplete(pdfFile);
+		if (opts.notify !== false) {
+			this.notifyExportComplete(pdfFile);
+		}
 	}
 
 	// `.spd` (Supernote Atelier) equivalents of the exports above. Unlike
@@ -687,13 +689,15 @@ class VaultWriter {
 		return pngFile;
 	}
 
-	async exportAtelierToPDF(file: TFile) {
+	async exportAtelierToPDF(file: TFile, opts: { notify?: boolean } = {}) {
 		const dataUrl = await this.rasterizeAtelier(file);
 		const pdfBytes = await buildSinglePagePdf(dataUrl);
 
 		const filename = await this.app.fileManager.getAvailablePathForAttachment(`${file.basename}.pdf`);
 		const pdfFile = await this.app.vault.createBinary(filename, toArrayBuffer(pdfBytes));
-		this.notifyExportComplete(pdfFile);
+		if (opts.notify !== false) {
+			this.notifyExportComplete(pdfFile);
+		}
 	}
 }
 
@@ -1306,6 +1310,37 @@ export default class SupernotePlugin extends Plugin {
 		}
 		new Notice(
 			`Supernote: exported ${exported} note${exported === 1 ? '' : 's'} to Markdown`
+			+ (failed.length > 0 ? `, ${failed.length} failed (see console)` : ''),
+		);
+	}
+
+	// PDF equivalent of convertNotesToMarkdown: exports every checked note
+	// from the sidebar as a single PDF each (`.note` via the worker path,
+	// `.spd` via the atelier single-page path), same one-summary-Notice and
+	// per-file-failure-isolation contract.
+	async exportNotesToPdf(paths: string[]): Promise<void> {
+		let exported = 0;
+		const failed: string[] = [];
+		for (const path of paths) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile)) {
+				failed.push(path);
+				continue;
+			}
+			try {
+				if (file.extension.toLowerCase() === 'spd') {
+					await this.vaultWriter.exportAtelierToPDF(file, { notify: false });
+				} else {
+					await this.vaultWriter.exportToPDF(file, { notify: false });
+				}
+				exported++;
+			} catch (err) {
+				console.error(`Supernote: failed to export ${path}:`, err);
+				failed.push(path);
+			}
+		}
+		new Notice(
+			`Supernote: exported ${exported} note${exported === 1 ? '' : 's'} to PDF`
 			+ (failed.length > 0 ? `, ${failed.length} failed (see console)` : ''),
 		);
 	}
