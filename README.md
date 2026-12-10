@@ -51,6 +51,11 @@ If you are testing a Beta for a bug fix please close and re-open your Obsidian v
 - **Network:** the plugin talks to your Supernote device over your local network (the device's "Browse & Access" HTTP server, for sync/attach/upload/screen-mirror). It contacts no other servers and collects no telemetry, with one exception: if `sql-wasm.wasm` is missing from the plugin folder at startup (e.g. after updating via BRAT, which doesn't fetch that file), the plugin downloads it once from this plugin's own GitHub release (`philips/supernote-obsidian-plugin`), verifying a hard-coded SHA-256 before writing it. Offline users simply get an error asking to reinstall the plugin instead.
 - **WASM:** releases include `sql-wasm.wasm`, the unmodified WebAssembly build of [sql.js](https://github.com/sql-js/sql.js) (SQLite), used to parse Supernote Atelier `.spd` files. It ships as a separate, documented file rather than a base64 blob inside `main.js`, and is loaded from the plugin folder at runtime.
 
+## Network use and bundled WASM
+
+- **Network:** the plugin only talks to your Supernote device over your local network (the device's "Browse & Access" HTTP server, for sync/attach/upload/screen-mirror). It contacts no other servers and collects no telemetry.
+- **WASM:** `main.js` embeds the unmodified WebAssembly build of [sql.js](https://github.com/sql-js/sql.js) (SQLite, via esbuild's binary loader), used to parse Supernote Atelier `.spd` files. It is inlined deliberately so `.spd` support works identically on desktop and mobile Obsidian with no runtime file loading.
+
 ## Known Issues
 
 There are a handful of known issues. Please check the [issue list](https://github.com/philips/supernote-obsidian-plugin/issues). If you don't see a matching issue please [create a new issue](https://github.com/philips/supernote-obsidian-plugin/issues)?

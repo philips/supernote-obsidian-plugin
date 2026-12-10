@@ -17,9 +17,13 @@ import { ensureSqlWasm } from './sqlWasmDownload';
 import './webcomponent/SupernoteViewerElement';
 import type { SupernoteViewerElement } from './webcomponent/SupernoteViewerElement';
 import { replaceTextWithCustomDictionary } from './customDictionary';
-import { runDeviceSync, appendSyncLogEntry } from './syncEngine';
+import { runDeviceSync, appendSyncLogEntry, ensureFolder } from './syncEngine';
+import { exportDirForNote, noteImageFolder } from './exportPaths';
 import { formatSyncFailureLogEntry } from './deviceSync';
 import { SupernoteAtelierEmbed, SupernoteAtelierView, VIEW_TYPE_SUPERNOTE_ATELIER, renderAtelierCompositeDataUrl, renderAtelierCompositeFromBuffer } from './atelierView';
+import { SupernoteSyncView, VIEW_TYPE_SUPERNOTE_SYNC } from './syncView';
+import { formatSyncSummary, IDLE_SYNC_STATUS, SyncStatus } from './syncStatus';
+import { DeviceConnectionError, fetchFromDevice } from './deviceFetch';
 import { PDFDocument } from 'pdf-lib';
 
 function generateTimestamp(): string {
@@ -372,6 +376,24 @@ class VaultWriter {
 		});
 	}
 
+	// The vault folder this note's markdown export goes into: the configured
+	// notes folder, mirroring the note's path under the sync folder (see
+	// exportPaths.ts), or the note's own folder when it lives outside the
+	// sync tree (the pre-existing behavior).
+	private markdownExportDir(file: TFile): string {
+		return exportDirForNote(this.settings.syncFolder, this.settings.notesFolder, file.path)
+			?? file.parent?.path
+			?? '';
+	}
+
+	// Where writeMarkdownFile() will put this note's export, before any
+	// name-uniquifying. Also names the note's image folder (noteImageFolder),
+	// so images and markdown always agree on the location.
+	private plannedMarkdownPath(file: TFile): string {
+		const dir = this.markdownExportDir(file);
+		return dir ? `${dir}/${file.basename}.md` : `${file.basename}.md`;
+	}
+
 	// `images` (raw rasterized page data URLs, for processors) is independent
 	// of `imgs` (vault TFiles, for the embedded image links) — a markdown-only
 	// export passes `imgs: null` but can still pass `images` so registered
@@ -379,11 +401,17 @@ class VaultWriter {
 	async writeMarkdownFile(file: TFile, sn: SupernoteX, imgs: TFile[] | null, images: string[] | null = null): Promise<TFile> {
 		let content = '';
 
+		const exportDir = this.markdownExportDir(file);
+		if (exportDir) {
+			await ensureFolder(this.app, exportDir);
+		}
+
 		// Generate a non-conflicting filename - it has a bit of a race but that is OK
-		let filename = `${file.parent?.path}/${file.basename}.md`;
+		const stem = exportDir ? `${exportDir}/${file.basename}` : file.basename;
+		let filename = `${stem}.md`;
 		let i = 0;
 		while (this.app.vault.getFileByPath(filename) !== null) {
-			filename = `${file.parent?.path}/${file.basename} ${++i}.md`;
+			filename = `${stem} ${++i}.md`;
 		}
 
 		content = this.app.fileManager.generateMarkdownLink(file, filename);
@@ -412,15 +440,45 @@ class VaultWriter {
 		return this.app.vault.create(filename, content);
 	}
 
+	// Writes/overwrites one exported file at a deterministic path inside an
+	// already-created folder — deterministic so a re-export of the same note
+	// replaces its own earlier pages instead of uniquifying new copies.
+	private async writeExportFile(path: string, content: ArrayBuffer | string): Promise<TFile> {
+		const existing = this.app.vault.getAbstractFileByPath(path);
+		if (existing instanceof TFile) {
+			if (typeof content === 'string') {
+				await this.app.vault.modify(existing, content);
+			} else {
+				await this.app.vault.modifyBinary(existing, content);
+			}
+			return existing;
+		}
+		return typeof content === 'string'
+			? this.app.vault.create(path, content)
+			: this.app.vault.createBinary(path, content);
+	}
+
 	// `images` is already-rasterized page data URLs (see rasterizePages()) —
 	// this just persists them, so callers that also need them for text
 	// processors rasterize once and pass the same array to both.
-	async writeImageFiles(basename: string, images: string[]): Promise<TFile[]> {
+	//
+	// `folder` (vault exports — see attachNoteFiles) writes "Page1.png"-style
+	// names into that folder, overwriting in place on re-export; without it
+	// (device imports) files keep going through Obsidian's attachment-path
+	// uniquifying as before.
+	async writeImageFiles(basename: string, images: string[], folder?: string): Promise<TFile[]> {
 		const imgs: TFile[] = [];
+		if (folder) {
+			await ensureFolder(this.app, folder);
+		}
 		for (let i = 0; i < images.length; i++) {
-			const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.png`);
 			const buffer = dataUrlToBuffer(images[i]);
-			imgs.push(await this.app.vault.createBinary(filename, buffer));
+			if (folder) {
+				imgs.push(await this.writeExportFile(`${folder}/Page${i + 1}.png`, buffer));
+			} else {
+				const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.png`);
+				imgs.push(await this.app.vault.createBinary(filename, buffer));
+			}
 		}
 		return imgs;
 	}
@@ -429,12 +487,19 @@ class VaultWriter {
 	// input, but each page is wrapped into a standalone SVG document (see
 	// buildSvgForPage()) rather than saved as a raw PNG. SVG is text, not
 	// binary, so this uses vault.create() rather than createBinary().
-	async writeSvgFiles(basename: string, sn: SupernoteX, images: string[]): Promise<TFile[]> {
+	async writeSvgFiles(basename: string, sn: SupernoteX, images: string[], folder?: string): Promise<TFile[]> {
 		const imgs: TFile[] = [];
+		if (folder) {
+			await ensureFolder(this.app, folder);
+		}
 		for (let i = 0; i < images.length; i++) {
 			const svg = buildSvgForPage(sn, i + 1, images[i]);
-			const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.svg`);
-			imgs.push(await this.app.vault.create(filename, svg));
+			if (folder) {
+				imgs.push(await this.writeExportFile(`${folder}/Page${i + 1}.svg`, svg));
+			} else {
+				const filename = await this.app.fileManager.getAvailablePathForAttachment(`${basename}-${i + 1}.svg`);
+				imgs.push(await this.app.vault.create(filename, svg));
+			}
 		}
 		return imgs;
 	}
@@ -451,14 +516,21 @@ class VaultWriter {
 		this.notifyExportComplete(mdFile);
 	}
 
-	async attachNoteFiles(file: TFile) {
+	// `notify: false` suppresses the per-file completion Notice — used by
+	// bulk conversion (SupernotePlugin.convertNotesToMarkdown), which shows
+	// one summary Notice for the whole batch instead.
+	async attachNoteFiles(file: TFile, opts: { notify?: boolean } = {}) {
 		const note = await this.app.vault.readBinary(file);
 		const sn = new SupernoteX(new Uint8Array(note));
 
 		const images = await this.rasterizePages(sn);
-		const imgs = await this.writeImageFiles(file.basename, images);
+		// Images go in a sub-folder sharing the note's name, next to where
+		// the markdown lands (see exportPaths.ts).
+		const imgs = await this.writeImageFiles(file.basename, images, noteImageFolder(this.plannedMarkdownPath(file)));
 		const mdFile = await this.writeMarkdownFile(file, sn, imgs, images);
-		this.notifyExportComplete(mdFile);
+		if (opts.notify !== false) {
+			this.notifyExportComplete(mdFile);
+		}
 	}
 
 	// SVG equivalent of attachNoteFiles() — see writeSvgFiles().
@@ -467,7 +539,7 @@ class VaultWriter {
 		const sn = new SupernoteX(new Uint8Array(note));
 
 		const images = await this.rasterizePages(sn);
-		const imgs = await this.writeSvgFiles(file.basename, sn, images);
+		const imgs = await this.writeSvgFiles(file.basename, sn, images, noteImageFolder(this.plannedMarkdownPath(file)));
 		const mdFile = await this.writeMarkdownFile(file, sn, imgs, images);
 		this.notifyExportComplete(mdFile);
 	}
@@ -1137,6 +1209,110 @@ export default class SupernotePlugin extends Plugin {
 	settings!: SupernotePluginSettings;
 	vaultWriter!: VaultWriter;
 	private syncInFlight = false;
+	// Rendered by the sync sidebar (syncView.ts); updated by runSync() via
+	// setSyncStatus(), which notifies the listeners below.
+	syncStatus: SyncStatus = IDLE_SYNC_STATUS;
+	// Vault paths of notes written by recent sync runs (newest first, deduped,
+	// capped) — rendered by the sync sidebar's "recently changed" list so
+	// it's obvious what a sync brought in and what still needs exporting.
+	recentlyChanged: { path: string; at: number }[] = [];
+	// Last known device reachability, shown inline in the sync sidebar.
+	// Updated by checkConnection() (sidebar open) and by every sync run.
+	connection: 'unknown' | 'connected' | 'unreachable' = 'unknown';
+	private syncStatusListeners = new Set<() => void>();
+
+	// The sync sidebar subscribes here to re-render on every status change;
+	// returns an unsubscribe for the caller's own teardown (Component.register).
+	onSyncStatusChange(listener: () => void): () => void {
+		this.syncStatusListeners.add(listener);
+		return () => this.syncStatusListeners.delete(listener);
+	}
+
+	private setSyncStatus(status: SyncStatus): void {
+		this.syncStatus = status;
+		this.emitSyncStatus();
+	}
+
+	private emitSyncStatus(): void {
+		for (const listener of this.syncStatusListeners) {
+			listener();
+		}
+	}
+
+	// Lightweight reachability probe behind the sidebar's connection
+	// indicator: any HTTP response at all (even an error status) means the
+	// device's server is up; only a connection failure marks it unreachable.
+	async checkConnection(): Promise<void> {
+		const ip = this.settings.directConnectIP;
+		if (ip.length === 0) {
+			this.connection = 'unknown';
+			this.emitSyncStatus();
+			return;
+		}
+		try {
+			await fetchFromDevice(ip, '/', 'Connection check');
+			this.connection = 'connected';
+		} catch (err) {
+			if (err instanceof DeviceConnectionError) {
+				this.connection = 'unreachable';
+			}
+			// Any other failure still got an answer from the device — leave
+			// the previous state rather than crying unreachable.
+		}
+		this.emitSyncStatus();
+	}
+
+	private recordRecentlyChanged(paths: string[]): void {
+		if (paths.length === 0) return;
+		const at = Date.now();
+		const fresh = paths.map((path) => ({ path, at }));
+		const freshPaths = new Set(paths);
+		this.recentlyChanged = [
+			...fresh,
+			...this.recentlyChanged.filter((entry) => !freshPaths.has(entry.path)),
+		].slice(0, 20);
+	}
+
+	// Bulk "process these notes": runs the Markdown + PNG export over every
+	// checked note from the sidebar, with one summary Notice instead of
+	// per-file ones. Per-file failures are logged and counted, not allowed
+	// to abort the rest.
+	async convertNotesToMarkdown(paths: string[]): Promise<void> {
+		let exported = 0;
+		const failed: string[] = [];
+		for (const path of paths) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile)) {
+				failed.push(path);
+				continue;
+			}
+			try {
+				await this.vaultWriter.attachNoteFiles(file, { notify: false });
+				exported++;
+			} catch (err) {
+				console.error(`Supernote: failed to export ${path}:`, err);
+				failed.push(path);
+			}
+		}
+		new Notice(
+			`Supernote: exported ${exported} note${exported === 1 ? '' : 's'} to Markdown`
+			+ (failed.length > 0 ? `, ${failed.length} failed (see console)` : ''),
+		);
+	}
+
+	// Reveals the sync sidebar, opening a right-sidebar leaf for it first if
+	// none exists yet.
+	async activateSyncView(): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_SUPERNOTE_SYNC)[0];
+		if (existing) {
+			await this.app.workspace.revealLeaf(existing);
+			return;
+		}
+		const leaf = this.app.workspace.getRightLeaf(false);
+		if (!leaf) return;
+		await leaf.setViewState({ type: VIEW_TYPE_SUPERNOTE_SYNC, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
 	// Live reference handed to VaultWriter — registering/unregistering here
 	// after construction still takes effect, since both hold the same Set.
 	pageTextProcessors: Set<PageTextProcessor> = new Set();
@@ -1229,6 +1405,21 @@ export default class SupernotePlugin extends Plugin {
 			(leaf) => new SupernoteView(leaf, this.settings)
 		);
 		this.registerExtensions(['note'], VIEW_TYPE_SUPERNOTE);
+
+		this.registerView(
+			VIEW_TYPE_SUPERNOTE_SYNC,
+			(leaf) => new SupernoteSyncView(leaf, this)
+		);
+		this.addRibbonIcon('smartphone', 'Supernote sync', () => {
+			void this.activateSyncView();
+		});
+		this.addCommand({
+			id: 'open-sync-sidebar',
+			name: 'Open sync sidebar',
+			callback: () => {
+				void this.activateSyncView();
+			},
+		});
 
 		// `.spd` files (Supernote Atelier app) — see atelierView.ts.
 		this.registerView(
@@ -1520,14 +1711,26 @@ export default class SupernotePlugin extends Plugin {
 		}
 
 		this.syncInFlight = true;
+		this.setSyncStatus({ ...this.syncStatus, syncing: true, progress: null, lastError: null, lastErrorIsConnection: false });
 		try {
-			const result = await runDeviceSync(this.app, this.settings, () => this.saveSettings());
+			const result = await runDeviceSync(
+				this.app,
+				this.settings,
+				() => this.saveSettings(),
+				(progress) => this.setSyncStatus({ ...this.syncStatus, syncing: true, progress, lastError: null, lastErrorIsConnection: false }),
+			);
 
-			const parts = [`${result.synced} synced`, `${result.unchanged} unchanged`];
-			if (result.excluded > 0) parts.push(`${result.excluded} out of scope`);
-			if (result.skippedConflicts.length > 0) parts.push(`${result.skippedConflicts.length} skipped (locally edited)`);
-			if (result.failed.length > 0) parts.push(`${result.failed.length} failed`);
-			new Notice(`Supernote sync: ${parts.join(', ')}`);
+			this.recordRecentlyChanged(result.syncedFiles);
+			this.connection = 'connected';
+			this.setSyncStatus({
+				syncing: false,
+				progress: null,
+				lastFinishedAt: Date.now(),
+				lastResult: result,
+				lastError: null,
+				lastErrorIsConnection: false,
+			});
+			new Notice(`Supernote sync: ${formatSyncSummary(result)}`);
 
 			if (result.skippedConflicts.length > 0) {
 				console.warn('Supernote sync skipped these files because they were edited locally since the last sync:', result.skippedConflicts);
@@ -1537,6 +1740,17 @@ export default class SupernotePlugin extends Plugin {
 			}
 		} catch (err) {
 			const error = err instanceof Error ? err : new Error(String(err));
+			if (error instanceof DeviceConnectionError) {
+				this.connection = 'unreachable';
+			}
+			this.setSyncStatus({
+				syncing: false,
+				progress: null,
+				lastFinishedAt: Date.now(),
+				lastResult: null,
+				lastError: error.message,
+				lastErrorIsConnection: error instanceof DeviceConnectionError,
+			});
 			// Best-effort: a run that fails before producing a per-file result at
 			// all (e.g. the device was unreachable) is exactly the kind of thing
 			// worth a Sync Log entry, but a logging failure on top of that
